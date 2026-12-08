@@ -101,35 +101,6 @@ type Hunk = {
   kind: 'add' | 'remove' | 'modify';
 };
 
-// LCS line diff
-function computeDiff(a: string[], b: string[]): DiffOp[] {
-  const m = a.length, n = b.length;
-  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-  for (let i = m - 1; i >= 0; i--) {
-    for (let j = n - 1; j >= 0; j--) {
-      if (a[i] === b[j]) dp[i][j] = dp[i + 1][j + 1] + 1;
-      else dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
-  const ops: DiffOp[] = [];
-  let i = 0, j = 0;
-  while (i < m && j < n) {
-    if (a[i] === b[j]) {
-      ops.push({ type: 'equal', left: i, right: j, text: a[i] });
-      i++; j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      ops.push({ type: 'remove', left: i, text: a[i] });
-      i++;
-    } else {
-      ops.push({ type: 'add', right: j, text: b[j] });
-      j++;
-    }
-  }
-  while (i < m) { ops.push({ type: 'remove', left: i, text: a[i] }); i++; }
-  while (j < n) { ops.push({ type: 'add', right: j, text: b[j] }); j++; }
-  return ops;
-}
-
 // Group ops into hunks. Each hunk = a run of non-equal ops, holding the
 // original-line ranges on each side.
 function buildHunks(ops: DiffOp[], leftTotal: number, rightTotal: number): Hunk[] {
@@ -257,11 +228,20 @@ type SideLayout = {
 // use a monospace stack and `word-break: break-all`, so measuring glyph widths
 // individually keeps line numbers, highlights, and connector ribbons aligned
 // with wrapped textarea content (including CJK and other wide glyphs).
+let sharedMeasureCanvas: HTMLCanvasElement | null = null;
+
+function getMeasureContext(): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null;
+  if (!sharedMeasureCanvas) {
+    sharedMeasureCanvas = document.createElement('canvas');
+  }
+  return sharedMeasureCanvas.getContext('2d');
+}
+
 function computeWrappedRowSpans(text: string, contentWidth: number, fontSize: number): number[] {
   const lines = text === '' ? [] : text.split('\n');
-  if (contentWidth <= 0 || typeof document === 'undefined') return lines.map(() => 1);
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d');
+  if (contentWidth <= 0) return lines.map(() => 1);
+  const ctx = getMeasureContext();
   if (!ctx) return lines.map(() => 1);
   ctx.font = `${fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
   const spaceWidth = ctx.measureText(' ').width;
@@ -419,11 +399,13 @@ function EditablePane(props: {
   /** Extra space appended below the document so both panes have matching
    *  total scroll heights — keeps scroll-sync aligned at the bottom. */
   bottomPadding: number;
+  /** Shared text-column width used when soft wrap is active so both panes wrap identically. */
+  sharedWrapTextWidth?: number;
 }) {
   const {
     side, text, onChange, hunks, layout,
     lineHeight, fontSize, wrap, colors, paneRef, apiRef, onScroll, onViewportWidthChange,
-    currentHunkIdx, toolbar, autoFocus, bottomPadding,
+    currentHunkIdx, toolbar, autoFocus, bottomPadding, sharedWrapTextWidth,
     matches, inlineRanges, currentMatchIdx, onFocusPane, findBar, onExpandRegion, onActiveLine, onBlurPane
   } = props;
   const { t } = useI18n();
@@ -541,7 +523,8 @@ function EditablePane(props: {
     return Math.ceil(max) + textPadding + 2;
   }, [text, fontSize]);
   const availableTextWidth = Math.max(0, availWidth - numColWidth);
-  const colWidth = wrap ? availableTextWidth : Math.max(textContentWidth, availableTextWidth);
+  const wrapTextWidth = sharedWrapTextWidth && sharedWrapTextWidth > 0 ? sharedWrapTextWidth : availableTextWidth;
+  const colWidth = wrap ? wrapTextWidth : Math.max(textContentWidth, availableTextWidth);
 
   // Index of the last visible text segment — its textarea is stretched to fill
   // the empty area below the document so clicking anywhere in the blank space
@@ -592,7 +575,7 @@ function EditablePane(props: {
     // Find the visible segment holding that line (edited lines are inside a
     // change hunk, which is never folded, so this normally hits directly).
     const target = layout.items.find(
-      it => it.type === 'lines' && lineIdx >= it.startLine && lineIdx <= it.endLine
+      it => it.type === 'lines' && (it.endLine < it.startLine ? lineIdx === it.startLine : (lineIdx >= it.startLine && lineIdx <= it.endLine))
     ) as Extract<DisplayItem, { type: 'lines' }> | undefined;
     if (!target) return;
     const el = segEls.current.get(target.index);
@@ -928,6 +911,17 @@ function EditablePane(props: {
                   autoFocus={autoFocus && item.index === 0}
                   value={segmentText(item.startLine, item.endLine)}
                   onChange={e => handleSegmentChange(item.startLine, item.endLine, e.target)}
+                  onKeyDown={e => {
+                    if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                      e.preventDefault();
+                      const el = e.currentTarget;
+                      const start = el.selectionStart;
+                      const end = el.selectionEnd;
+                      el.value = el.value.slice(0, start) + '  ' + el.value.slice(end);
+                      el.setSelectionRange(start + 2, start + 2);
+                      handleSegmentChange(item.startLine, item.endLine, el);
+                    }
+                  }}
                   onPaste={e => {
                     // Normalize pasted clipboard text (CRLF/CR → LF) and, when
                     // pasting at the very end of the pane, drop a trailing
@@ -1491,15 +1485,18 @@ export default function DiffViewer({
   }, [collapseOn, hunks, leftTotalLines, rightTotalLines, expanded, activeEdit]);
 
   const estimatedPaneWidth = Math.max(0, (bodyWidth - RIBBON_WIDTH) / 2);
-  const leftWrapContentWidth = Math.max(1, (paneWidths.left || estimatedPaneWidth) - 50 - 24);
-  const rightWrapContentWidth = Math.max(1, (paneWidths.right || estimatedPaneWidth) - 50 - 24);
+  const sharedPaneWidth = (paneWidths.left > 0 && paneWidths.right > 0)
+    ? Math.min(paneWidths.left, paneWidths.right)
+    : (paneWidths.left || paneWidths.right || estimatedPaneWidth);
+  const sharedWrapTextWidth = Math.max(0, sharedPaneWidth - 50);
+  const sharedWrapContentWidth = Math.max(1, sharedWrapTextWidth - 24);
   const leftRowSpans = useMemo(
-    () => wrap ? computeWrappedRowSpans(leftText, leftWrapContentWidth, fontSize) : undefined,
-    [wrap, leftText, leftWrapContentWidth, fontSize]
+    () => wrap ? computeWrappedRowSpans(leftText, sharedWrapContentWidth, fontSize) : undefined,
+    [wrap, leftText, sharedWrapContentWidth, fontSize]
   );
   const rightRowSpans = useMemo(
-    () => wrap ? computeWrappedRowSpans(rightText, rightWrapContentWidth, fontSize) : undefined,
-    [wrap, rightText, rightWrapContentWidth, fontSize]
+    () => wrap ? computeWrappedRowSpans(rightText, sharedWrapContentWidth, fontSize) : undefined,
+    [wrap, rightText, sharedWrapContentWidth, fontSize]
   );
   const leftLayout = useMemo(
     () => buildSideLayout('left', leftTotalLines, collapseRegions, leftRowSpans),
@@ -1530,7 +1527,11 @@ export default function DiffViewer({
   }, []);
 
   useEffect(() => {
-    setCurrentHunkIdx(hunks.length > 0 ? 0 : -1);
+    setCurrentHunkIdx(prev => {
+      if (hunks.length === 0) return -1;
+      if (prev < 0) return 0;
+      return Math.min(prev, hunks.length - 1);
+    });
   }, [hunks.length]);
 
   useEffect(() => {
@@ -1916,17 +1917,23 @@ export default function DiffViewer({
     setUndoApply(null);
   };
 
+  const sameBackingNote = leftSrc.kind === 'note' && rightSrc.kind === 'note' && leftSrc.noteId === rightSrc.noteId;
+
   // Persist edits back to the note a side was loaded from. Blank (scratch)
   // sides have no backing note, so their edits stay local to the diff view.
   const handleTextChange = (side: Side, value: string, preserveUndo = false) => {
     if (!preserveUndo) setUndoApply(null);
     const src = side === 'left' ? leftSrc : rightSrc;
-    if (side === 'left') setLeftText(value);
-    else setRightText(value);
+    if (sameBackingNote) {
+      setLeftText(value);
+      setRightText(value);
+    } else if (side === 'left') {
+      setLeftText(value);
+    } else {
+      setRightText(value);
+    }
     if (src.kind === 'note') onSaveNote?.(src.noteId, value);
   };
-
-  const sameBackingNote = leftSrc.kind === 'note' && rightSrc.kind === 'note' && leftSrc.noteId === rightSrc.noteId;
 
   const focusAppliedLine = (side: Side, line: number) => {
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -1947,17 +1954,18 @@ export default function DiffViewer({
     const hunk = hunks[idx];
     if (!hunk) return;
     const result = applyDiffHunk(leftText, rightText, hunk, sourceSide);
-    const previousText = result.targetSide === 'left' ? leftText : rightText;
-    const direction = t(result.targetSide === 'left' ? 'diff.sideLeft' : 'diff.sideRight');
+    const targetSide = result.targetSide as Side;
+    const previousText = targetSide === 'left' ? leftText : rightText;
+    const direction = t(targetSide === 'left' ? 'diff.sideLeft' : 'diff.sideRight');
     setUndoApply({
-      targetSide: result.targetSide,
+      targetSide,
       previousText,
       targetLine: result.targetLine,
       message: t('diff.appliedTo', { side: direction })
     });
     setActiveEdit(null);
-    handleTextChange(result.targetSide, result.text, true);
-    focusAppliedLine(result.targetSide, result.targetLine);
+    handleTextChange(targetSide, result.text, true);
+    focusAppliedLine(targetSide, result.targetLine);
   };
 
   const undoLastApply = () => {
@@ -2703,6 +2711,7 @@ export default function DiffViewer({
           currentHunkIdx={currentHunkIdx}
           toolbar={editToolbar('left')}
           bottomPadding={leftBottomPad}
+          sharedWrapTextWidth={sharedWrapTextWidth}
           matches={leftMatches}
           inlineRanges={inlineDiffs.left}
           currentMatchIdx={leftSearch.currentIdx}
@@ -2757,6 +2766,7 @@ export default function DiffViewer({
           currentHunkIdx={currentHunkIdx}
           toolbar={editToolbar('right')}
           bottomPadding={rightBottomPad}
+          sharedWrapTextWidth={sharedWrapTextWidth}
           matches={rightMatches}
           inlineRanges={inlineDiffs.right}
           currentMatchIdx={rightSearch.currentIdx}

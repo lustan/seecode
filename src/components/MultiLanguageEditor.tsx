@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import CodeMirror from '@uiw/react-codemirror';
 import { json } from '@codemirror/lang-json';
 import { javascript } from '@codemirror/lang-javascript';
@@ -149,6 +150,8 @@ export default function MultiLanguageEditor({
   const languageMenuRef = useRef<HTMLDivElement>(null);
   const toolsMenuRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<any>(null);
+  const showDiffRef = useRef(showDiff);
+  showDiffRef.current = showDiff;
   const getEditorView = useCallback((): EditorView | null => editorRef.current?.view || null, []);
 
   // External trigger: app fires a `seecode:open-compare` event on load when ?compare=1
@@ -310,8 +313,23 @@ export default function MultiLanguageEditor({
   };
 
   const handleClear = () => {
-    onChange('');
-    showAlert?.({ type: 'info', message: t('editor.cleared') });
+    if (!value) return;
+    if (!showAlert) {
+      onChange('');
+      return;
+    }
+    showAlert({
+      type: 'warning',
+      title: t('editor.clearConfirmTitle'),
+      message: t('editor.clearConfirmMessage'),
+      confirmText: t('editor.clearConfirmAction'),
+      cancelText: t('common.cancel'),
+      onConfirm: () => {
+        onChange('');
+        showAlert({ type: 'info', presentation: 'toast', message: t('editor.cleared') });
+      },
+      onCancel: () => {}
+    });
   };
 
   const handleFormat = useCallback(() => {
@@ -381,9 +399,18 @@ export default function MultiLanguageEditor({
     try {
       const clip = await navigator.clipboard.readText();
       if (isPopup) {
+        const pendingPayload = { text: clip, compare: true, createdAt: Date.now() };
         try {
           const url = (chrome as any).runtime.getURL('editor.html') +
             `?compare=1${activeNoteId ? `&activeId=${activeNoteId}` : ''}`;
+          if (typeof chrome !== 'undefined' && chrome?.storage?.local) {
+            chrome.storage.local.set({ seecode_pending_import: pendingPayload }, () => {
+              chrome.tabs.create({ url });
+              window.close();
+            });
+            return;
+          }
+          window.localStorage.setItem('seecode_pending_import', JSON.stringify(pendingPayload));
           (chrome as any).tabs.create({ url });
           window.close();
           return;
@@ -506,6 +533,7 @@ export default function MultiLanguageEditor({
 
   useEffect(() => {
     const onGlobalKeydown = (e: KeyboardEvent) => {
+      if (showDiffRef.current) return;
       if (!(e.ctrlKey || e.metaKey)) return;
       const key = e.key.toLowerCase();
       if (key !== 'f' && key !== 'r' && key !== 'j' && key !== 'k') return;
@@ -1128,7 +1156,7 @@ export default function MultiLanguageEditor({
         </div>
       )}
 
-      <div style={{ flex: 1, overflow: 'hidden', minHeight: 0, display: 'flex', flexDirection: 'column', paddingTop: showSearch ? 0 : 0 }}>
+      <div style={{ flex: 1, overflow: 'hidden', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <CodeMirror
           ref={editorRef}
           value={value}
@@ -1246,7 +1274,7 @@ export default function MultiLanguageEditor({
         </div>
       </div>
 
-      {showDiff && (
+      {showDiff && createPortal(
         <DiffViewer
           notes={allNotes || []}
           currentNote={allNotes?.find(n => n.id === activeNoteId) || null}
@@ -1261,7 +1289,8 @@ export default function MultiLanguageEditor({
             setDiffRightNoteId(null);
             setDiffRightText(null);
           }}
-        />
+        />,
+        document.body
       )}
     </div>
   );

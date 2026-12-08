@@ -8,8 +8,11 @@ interface Props {
   size?: number;
 }
 
-export const LanguageIcon: React.FC<Props> = ({ language, content, size = 16 }) => {
-  const effectiveLanguage = language || (content ? detectLanguage(content) : 'plaintext');
+export const LanguageIcon: React.FC<Props> = React.memo(({ language, content, size = 16 }) => {
+  const effectiveLanguage = React.useMemo(
+    () => language || (content ? detectLanguage(content) : 'plaintext'),
+    [language, content]
+  );
 
   const getIcon = () => {
     switch (effectiveLanguage) {
@@ -72,4 +75,4 @@ export const LanguageIcon: React.FC<Props> = ({ language, content, size = 16 }) 
   };
 
   return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{getIcon()}</div>;
-};
+});

@@ -134,6 +134,13 @@ function getCompareFromQuery(): boolean {
   return params.get('compare') === '1';
 }
 
+function getNextAvailableTitle(existingNames: string[], formatTitle: (index: number) => string): string {
+  const used = new Set(existingNames);
+  let num = 1;
+  while (used.has(formatTitle(num))) num++;
+  return formatTitle(num);
+}
+
 export default function App({ isPopup = false }) {
   const { t, preference, options: localeOptions, setPreference } = useI18n();
   const [notes, setNotes] = useState<Note[]>([]);
@@ -150,6 +157,9 @@ export default function App({ isPopup = false }) {
   const settingsRef = useRef<HTMLDivElement>(null);
   const backupInputRef = useRef<HTMLInputElement>(null);
   const hydratedRef = useRef(false);
+  const notesRef = useRef<Note[]>(notes);
+  notesRef.current = notes;
+  const dirtyNotesRef = useRef(false);
 
   const closeAlert = () => setAlertState(prev => prev ? { ...prev, visible: false } : null);
   const closeToast = () => setToastState(prev => prev ? { ...prev, visible: false } : null);
@@ -255,7 +265,9 @@ export default function App({ isPopup = false }) {
           url.searchParams.delete('compare');
           window.history.replaceState({}, '', url.toString());
         } catch {}
-        setPendingCompare({});
+        if (nextNotes.length > 0) {
+          setPendingCompare({});
+        }
       }
     });
 
@@ -281,7 +293,37 @@ export default function App({ isPopup = false }) {
     return () => window.removeEventListener('keydown', handleGlobalShortcuts);
   }, [isPopup, notes.length]);
 
-  useEffect(() => { if (hydratedRef.current) saveNotes(notes); }, [notes]);
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    dirtyNotesRef.current = true;
+    const timer = window.setTimeout(() => {
+      dirtyNotesRef.current = false;
+      saveNotes(notes);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [notes]);
+
+  useEffect(() => {
+    const flushPendingNotes = () => {
+      if (hydratedRef.current && dirtyNotesRef.current) {
+        dirtyNotesRef.current = false;
+        saveNotes(notesRef.current);
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') flushPendingNotes();
+    };
+    window.addEventListener('pagehide', flushPendingNotes);
+    window.addEventListener('beforeunload', flushPendingNotes);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      flushPendingNotes();
+      window.removeEventListener('pagehide', flushPendingNotes);
+      window.removeEventListener('beforeunload', flushPendingNotes);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
   useEffect(() => { if (hydratedRef.current) saveFolders(folders); }, [folders]);
   useEffect(() => { if (hydratedRef.current) saveActiveNoteId(activeId); }, [activeId]);
 
@@ -306,9 +348,13 @@ export default function App({ isPopup = false }) {
   const handleAdd = (options: { folderId?: string; language?: SupportedLanguage; title?: string } = {}) => {
     const { folderId, language, title } = options;
     const id = Date.now().toString();
+    const resolvedTitle = title || getNextAvailableTitle(
+      notes.map(n => n.title),
+      num => t('note.default', { number: num })
+    );
     const newNote: Note = {
       id,
-      title: title || t('note.default', { number: notes.length + 1 }),
+      title: resolvedTitle,
       content: '',
       folderId,
       language
@@ -323,7 +369,11 @@ export default function App({ isPopup = false }) {
 
   const handleAddFolder = () => {
     const id = `folder-${Date.now()}`;
-    const newFolder: Folder = { id, name: t('folder.default', { number: folders.length + 1 }), expanded: true };
+    const name = getNextAvailableTitle(
+      folders.map(f => f.name),
+      num => t('folder.default', { number: num })
+    );
+    const newFolder: Folder = { id, name, expanded: true };
     setFolders([...folders, newFolder]);
   };
 
@@ -411,8 +461,8 @@ export default function App({ isPopup = false }) {
 
   const handleLoadSampleDiff = () => {
     const [left, right] = getSampleWorkspace();
-    const leftNote: Note = { ...left };
-    const rightNote: Note = { ...right };
+    const leftNote: Note = { ...left, language: left.language as SupportedLanguage };
+    const rightNote: Note = { ...right, language: right.language as SupportedLanguage };
     setNotes(prev => [...prev, leftNote, rightNote]);
     setActiveId(leftNote.id);
     if (isPopup) {
@@ -670,14 +720,6 @@ export default function App({ isPopup = false }) {
         onDelete={handleDeleteNote}
         onRename={handleRename}
         onSelect={(id) => { setEditingId(null); setActiveId(id); }}
-        onReorder={(f, t) => {
-          setNotes(prev => {
-            const arr = [...prev];
-            const [moved] = arr.splice(f, 1);
-            arr.splice(t, 0, moved);
-            return arr;
-          });
-        }}
         isPopup={isPopup}
         style={{ width: getSidebarWidth(isPopup), borderRight: `1px solid ${colors.border}`, flexShrink: 0 }}
       />

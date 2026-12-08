@@ -121,6 +121,11 @@ const languageRules: LanguageRule[] = [
   }
 ];
 
+const compiledRules = languageRules.map(rule => ({
+  ...rule,
+  keywordRegexes: rule.keywords.map(keyword => new RegExp(`\\b${keyword.toLowerCase()}\\b`, 'g'))
+}));
+
 // 语言显示名称映射 - 按自然顺序排列
 const displayNames: Record<SupportedLanguage, string> = {
   plaintext: 'Plain Text',
@@ -138,6 +143,8 @@ interface LanguageScore {
   score: number;
 }
 
+const DETECT_SAMPLE_LIMIT = 4096;
+
 /**
  * 检测代码语言
  */
@@ -146,9 +153,12 @@ export function detectLanguage(code: string): SupportedLanguage {
     return 'plaintext'; // 默认返回Plain Text
   }
 
-  const scores: LanguageScore[] = languageRules.map(rule => ({
+  const sample = code.length > DETECT_SAMPLE_LIMIT ? code.slice(0, DETECT_SAMPLE_LIMIT) : code;
+  const lowerSample = sample.toLowerCase();
+
+  const scores: LanguageScore[] = compiledRules.map(rule => ({
     language: rule.language,
-    score: calculateScore(code, rule)
+    score: calculateScore(sample, lowerSample, rule)
   }));
 
   // 按分数排序，取最高分
@@ -161,25 +171,28 @@ export function detectLanguage(code: string): SupportedLanguage {
 /**
  * 计算语言匹配分数
  */
-function calculateScore(code: string, rule: LanguageRule): number {
+function calculateScore(
+  code: string,
+  lowerCode: string,
+  rule: LanguageRule & { keywordRegexes: RegExp[] }
+): number {
   let score = 0;
   
   // 模式匹配评分
-  rule.patterns.forEach(pattern => {
+  for (const pattern of rule.patterns) {
     if (pattern.test(code)) {
       score += 10;
     }
-  });
+  }
   
   // 关键词匹配评分
-  const lowerCode = code.toLowerCase();
-  rule.keywords.forEach(keyword => {
-    const regex = new RegExp(`\\b${keyword.toLowerCase()}\\b`, 'g');
+  for (const regex of rule.keywordRegexes) {
+    regex.lastIndex = 0;
     const matches = lowerCode.match(regex);
     if (matches) {
       score += matches.length * 2;
     }
-  });
+  }
   
   return score;
 }

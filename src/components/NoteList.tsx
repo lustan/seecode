@@ -27,10 +27,8 @@ interface Props {
   onDelete: (id: string) => void;
   onRename: (id: string, title: string) => void;
   onSelect: (id: string) => void;
-  onReorder: (from: number, to: number) => void;
   isPopup?: boolean;
   style?: React.CSSProperties;
-  onOpenFloatingSticky?: (id: string, pos?: { x: number; y: number }) => void;
 }
 
 const Icons = {
@@ -113,7 +111,6 @@ export default function NoteList({
   onDelete,
   onRename,
   onSelect,
-  onReorder,
   isPopup,
   style
 }: Props) {
@@ -348,7 +345,7 @@ export default function NoteList({
   };
 
   const commitRename = (id: string) => {
-    const next = editingTitle.trim() || 'Untitled';
+    const next = editingTitle.trim() || t('note.untitled');
     onRename(id, next);
     setEditingId(null);
   };
@@ -364,7 +361,7 @@ export default function NoteList({
   };
 
   const commitRenameFolder = (id: string) => {
-    onRenameFolder(id, editingFolderName.trim() || 'Untitled');
+    onRenameFolder(id, editingFolderName.trim() || t('note.untitled'));
     setEditingFolderId(null);
   };
 
@@ -418,10 +415,10 @@ export default function NoteList({
   };
 
   const handleCreateFile = (type: typeof FILE_TYPES[number]) => {
-    const sameLangCount = notes.filter(n => (n.language || 'plaintext') === type.language).length;
-    const baseLabel = type.label;
-    const title = `${baseLabel} ${sameLangCount + 1}`;
-    onAdd({ language: type.language, title });
+    const usedTitles = new Set(notes.map(n => n.title));
+    let num = 1;
+    while (usedTitles.has(`${type.label} ${num}`)) num++;
+    onAdd({ language: type.language, title: `${type.label} ${num}` });
     setShowAddMenu(false);
   };
 

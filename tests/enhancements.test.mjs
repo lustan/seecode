@@ -67,6 +67,37 @@ test('computeLineDiff supports ignoreWhitespace without losing original line tex
   assert.equal(looseOps.some(op => op.type === 'add' && op.text === 'const b = 3;'), true);
 });
 
+test('computeLineDiff trims common prefix/suffix with accurate indices and falls back cleanly on maxCells', () => {
+  const left = ['head1', 'head2', 'old1', 'old2', 'tail1', 'tail2'];
+  const right = ['head1', 'head2', 'new1', 'tail1', 'tail2'];
+
+  const ops = computeLineDiff(left, right);
+  assert.deepEqual(ops, [
+    { type: 'equal', left: 0, right: 0, text: 'head1' },
+    { type: 'equal', left: 1, right: 1, text: 'head2' },
+    { type: 'remove', left: 2, text: 'old1' },
+    { type: 'remove', left: 3, text: 'old2' },
+    { type: 'add', right: 2, text: 'new1' },
+    { type: 'equal', left: 4, right: 3, text: 'tail1' },
+    { type: 'equal', left: 5, right: 4, text: 'tail2' }
+  ]);
+
+  const fallbackOps = computeLineDiff(
+    ['sameTop', 'a1', 'a2', 'sameBottom'],
+    ['sameTop', 'b1', 'a2', 'b2', 'sameBottom'],
+    { maxCells: 2 }
+  );
+  assert.deepEqual(fallbackOps, [
+    { type: 'equal', left: 0, right: 0, text: 'sameTop' },
+    { type: 'remove', left: 1, text: 'a1' },
+    { type: 'remove', left: 2, text: 'a2' },
+    { type: 'add', right: 1, text: 'b1' },
+    { type: 'add', right: 2, text: 'a2' },
+    { type: 'add', right: 3, text: 'b2' },
+    { type: 'equal', left: 3, right: 4, text: 'sameBottom' }
+  ]);
+});
+
 test('exportBackupPayload and parseBackupPayload round-trip notes and folders', () => {
   const folders = [{ id: 'f1', name: 'Work', expanded: true }];
   const notes = [
