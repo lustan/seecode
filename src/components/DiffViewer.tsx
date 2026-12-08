@@ -1796,6 +1796,7 @@ export default function DiffViewer({
       if (e.key === 'Escape') {
         if (leftSearch.open) { closeFind('left'); return; }
         if (rightSearch.open) { closeFind('right'); return; }
+        if (actionMenuSide) { setActionMenuSide(null); return; }
         if (pickerSide) setPickerSide(null);
         else onClose();
         return;
@@ -1807,7 +1808,7 @@ export default function DiffViewer({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, pickerSide, goPrevDiff, goNextDiff, openFind, closeFind, focusedSide, leftSearch.open, rightSearch.open]);
+  }, [onClose, pickerSide, actionMenuSide, goPrevDiff, goNextDiff, openFind, closeFind, focusedSide, leftSearch.open, rightSearch.open]);
 
   const stats = useMemo(() => {
     let removed = 0, added = 0, modified = 0;
@@ -2065,13 +2066,17 @@ export default function DiffViewer({
     const text = side === 'left' ? leftText : rightText;
     if (!text.trim()) return;
     const baseTitle = side === 'left' ? 'Diff Left' : 'Diff Right';
-    const newId = onCreateNote(`${baseTitle} ${notes.length + 1}`, text);
+    const existing = new Set(notes.map(n => n.title));
+    let num = 1;
+    while (existing.has(`${baseTitle} ${num}`)) num++;
+    const title = `${baseTitle} ${num}`;
+    const newId = onCreateNote(title, text);
     if (side === 'left') {
       setLeftSrc({ kind: 'note', noteId: newId });
     } else {
       setRightSrc({ kind: 'note', noteId: newId });
     }
-    setHeaderNotice(t('diff.savedAsNote', { title: `${baseTitle} ${notes.length + 1}` }));
+    setHeaderNotice(t('diff.savedAsNote', { title }));
   };
 
   const handleLocalFilePicked = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -2212,7 +2217,20 @@ export default function DiffViewer({
             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
         </button>
-        <button className="dv-toolbar-icon" onClick={() => navigator.clipboard?.writeText(text).catch(() => {})} title={t('editor.copyAll')} aria-label={t('diff.copySide', { side: t(side === 'left' ? 'diff.sideLeft' : 'diff.sideRight') })}>
+        <button
+          className="dv-toolbar-icon"
+          onClick={() => {
+            if (!navigator.clipboard) {
+              setFormatError({ side, message: t('editor.copyFailed') });
+              return;
+            }
+            navigator.clipboard.writeText(text)
+              .then(() => setHeaderNotice(t('editor.copied')))
+              .catch(() => setFormatError({ side, message: t('editor.copyFailed') }));
+          }}
+          title={t('editor.copyAll')}
+          aria-label={t('diff.copySide', { side: t(side === 'left' ? 'diff.sideLeft' : 'diff.sideRight') })}
+        >
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
             <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
             <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
@@ -2271,6 +2289,7 @@ export default function DiffViewer({
     <div style={{
       position: 'fixed', inset: 0, zIndex: 9999,
       background: colors.bg, color: colors.text,
+      colorScheme: theme,
       display: 'flex', flexDirection: 'column',
       fontFamily: '"Inter", sans-serif'
     }}>

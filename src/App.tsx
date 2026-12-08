@@ -152,9 +152,13 @@ export default function App({ isPopup = false }) {
   const [alertState, setAlertState] = useState<any>(null);
   const [toastState, setToastState] = useState<any>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showLangMenu, setShowLangMenu] = useState(false);
+  const showLangMenuRef = useRef(showLangMenu);
+  showLangMenuRef.current = showLangMenu;
   const [pendingCompare, setPendingCompare] = useState<{ rightNoteId?: string; rightText?: string } | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
+  const langMenuRef = useRef<HTMLDivElement>(null);
   const backupInputRef = useRef<HTMLInputElement>(null);
   const hydratedRef = useRef(false);
   const notesRef = useRef<Note[]>(notes);
@@ -238,7 +242,7 @@ export default function App({ isPopup = false }) {
           const newId = `clip-${Date.now()}`;
           const newNote: Note = {
             id: newId,
-            title: `Clip ${n.length + 1}`,
+            title: getNextAvailableTitle(n.map(note => note.title), num => `Clip ${num}`),
             content: importedText,
             language: detectLanguage(importedText)
           };
@@ -272,12 +276,29 @@ export default function App({ isPopup = false }) {
     });
 
     const handleOutsideClick = (e: MouseEvent) => {
-      if (settingsRef.current && !settingsRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (langMenuRef.current && !langMenuRef.current.contains(target)) {
+        setShowLangMenu(false);
+      }
+      if (settingsRef.current && !settingsRef.current.contains(target)) {
         setShowSettings(false);
+        setShowLangMenu(false);
       }
     };
+    const handleSettingsEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showLangMenuRef.current) {
+        setShowLangMenu(false);
+        return;
+      }
+      setShowSettings(false);
+    };
     document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleSettingsEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleSettingsEscape);
+    };
   }, [isPopup]);
 
   useEffect(() => {
@@ -596,8 +617,9 @@ export default function App({ isPopup = false }) {
     sbHover: '#475569',
     badge: 'rgba(255,255,255,0.03)',
     badgeHover: 'rgba(59, 130, 246, 0.1)',
-    dropdownBg: 'rgba(13, 15, 20, 0.95)',
-    dropdownItemHover: 'rgba(255,255,255,0.05)'
+    dropdownBg: 'rgba(15, 23, 42, 0.97)',
+    dropdownBorder: 'rgba(148, 163, 184, 0.2)',
+    dropdownItemHover: 'rgba(59, 130, 246, 0.14)'
   } : {
     bg: '#ffffff',
     header: '#f8fafc',
@@ -611,8 +633,11 @@ export default function App({ isPopup = false }) {
     badge: '#f1f5f9',
     badgeHover: '#e2e8f0',
     dropdownBg: 'rgba(255, 255, 255, 0.98)',
-    dropdownItemHover: 'rgba(0,0,0,0.03)'
+    dropdownBorder: '#dbe3ef',
+    dropdownItemHover: 'rgba(59, 130, 246, 0.08)'
   };
+
+  const currentLocaleOption = localeOptions.find(option => option.value === preference) || localeOptions[0];
 
   return (
     <div style={{ 
@@ -622,6 +647,7 @@ export default function App({ isPopup = false }) {
       background: colors.bg,
       fontFamily: '"Inter", sans-serif',
       color: colors.text,
+      colorScheme: theme,
       overflow: 'hidden'
     }}>
       <style>{`
@@ -642,10 +668,11 @@ export default function App({ isPopup = false }) {
 
         .title-input { background: ${colors.inputBg}; border: 1px solid #3b82f6; color: ${colors.text}; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; outline: none; width: 140px; }
         
-        .header-context { display: flex; align-items: center; padding: 0; }
+        .header-context { display: flex; align-items: center; padding: 0; min-width: 0; max-width: 100%; }
         .note-title-trigger {
           display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px;
           cursor: pointer; transition: background 0.15s ease; border: none; background: transparent; color: ${colors.text};
+          min-width: 0; max-width: 100%;
         }
         .note-title-trigger:hover { background: ${colors.badgeHover}; }
 
@@ -683,11 +710,11 @@ export default function App({ isPopup = false }) {
         }
 
         .settings-menu {
-          position: absolute; top: 34px; right: 8px; width: 224px;
+          position: absolute; top: 34px; right: 8px; width: 228px;
           background: ${colors.dropdownBg}; backdrop-filter: blur(20px);
-          border: 1px solid ${colors.border}; border-radius: 10px;
-          box-shadow: 0 10px 25px rgba(0,0,0,0.18); z-index: 1000;
-          padding: 5px; animation: slideDown 0.15s ease-out;
+          border: 1px solid ${colors.dropdownBorder}; border-radius: 10px;
+          box-shadow: ${theme === 'dark' ? '0 14px 32px rgba(0,0,0,0.45)' : '0 10px 25px rgba(15,23,42,0.14)'};
+          z-index: 1000; padding: 5px; animation: slideDown 0.15s ease-out;
         }
         @keyframes slideDown { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
         
@@ -697,11 +724,56 @@ export default function App({ isPopup = false }) {
           font-size: 11px; font-weight: 600; transition: all 0.15s;
           text-decoration: none; border: none; background: transparent; width: 100%; text-align: left;
         }
-        .menu-item:hover { background: ${colors.dropdownItemHover}; color: #3b82f6; }
+        .menu-item:hover { background: ${colors.dropdownItemHover}; color: ${theme === 'dark' ? '#93c5fd' : '#2563eb'}; }
+
+        .settings-lang-row {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+          padding: 5px 8px 6px 10px; margin-bottom: 2px;
+        }
+        .settings-lang-label {
+          font-size: 11px; font-weight: 600; color: ${colors.textSec};
+        }
+        .settings-lang-trigger {
+          display: inline-flex; align-items: center; justify-content: space-between; gap: 6px;
+          min-width: 112px; max-width: 124px; height: 26px; padding: 0 8px;
+          border-radius: 6px; border: 1px solid ${colors.dropdownBorder};
+          background: ${theme === 'dark' ? 'rgba(255,255,255,0.06)' : '#f8fafc'};
+          color: ${colors.text}; font-size: 11px; font-weight: 600;
+          cursor: pointer; transition: all 0.15s ease; outline: none;
+        }
+        .settings-lang-trigger:hover, .settings-lang-trigger.open {
+          border-color: ${theme === 'dark' ? 'rgba(96, 165, 250, 0.55)' : '#3b82f6'};
+          background: ${theme === 'dark' ? 'rgba(59, 130, 246, 0.14)' : '#eff6ff'};
+          color: ${theme === 'dark' ? '#e2e8f0' : '#1d4ed8'};
+        }
+        .settings-lang-dropdown {
+          position: absolute; top: calc(100% + 4px); right: 0; min-width: 136px;
+          padding: 4px; border-radius: 8px; z-index: 1020;
+          background: ${theme === 'dark' ? '#141824' : '#ffffff'};
+          border: 1px solid ${colors.dropdownBorder};
+          box-shadow: ${theme === 'dark' ? '0 12px 28px rgba(0,0,0,0.48)' : '0 10px 24px rgba(15,23,42,0.14)'};
+          animation: slideDown 0.12s ease-out;
+        }
+        .settings-lang-option {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+          width: 100%; padding: 6px 8px; border: none; border-radius: 6px;
+          background: transparent; color: ${theme === 'dark' ? '#cbd5e1' : '#334155'};
+          font-size: 11px; font-weight: 600; text-align: left; cursor: pointer;
+          transition: background 0.12s ease, color 0.12s ease;
+        }
+        .settings-lang-option:hover {
+          background: ${theme === 'dark' ? 'rgba(59, 130, 246, 0.18)' : 'rgba(59, 130, 246, 0.1)'};
+          color: ${theme === 'dark' ? '#e2e8f0' : '#1d4ed8'};
+        }
+        .settings-lang-option.active {
+          background: ${theme === 'dark' ? 'rgba(37, 99, 235, 0.28)' : 'rgba(59, 130, 246, 0.14)'};
+          color: ${theme === 'dark' ? '#93c5fd' : '#1d4ed8'};
+          font-weight: 700;
+        }
         
         .control-row {
           display: flex; align-items: center; justify-content: space-between;
-          padding: 4px 6px; margin-bottom: 2px; border-bottom: 1px solid ${colors.border};
+          padding: 4px 6px 6px; margin-bottom: 4px; border-bottom: 1px solid ${colors.border};
         }
         .control-group { display: flex; align-items: center; gap: 2px; background: ${colors.badge}; padding: 1px; border-radius: 5px; }
       `}</style>
@@ -736,7 +808,7 @@ export default function App({ isPopup = false }) {
           flexShrink: 0,
           position: 'relative'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 0, minWidth: 0, flex: 1, marginRight: 8 }}>
             {activeNote && editingId === activeId ? (
               <input
                 ref={titleInputRef}
@@ -759,10 +831,13 @@ export default function App({ isPopup = false }) {
                   disabled={!activeId}
                   aria-label={activeNote?.title || t('note.noActive')}
                 >
-                  <span style={{ fontWeight: 700, fontSize: '12px', letterSpacing: '-0.01em' }}>
+                  <span style={{
+                    fontWeight: 700, fontSize: '12px', letterSpacing: '-0.01em',
+                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+                  }}>
                     {activeNote?.title || t('note.noActive')}
                   </span>
-                  {activeNote && <div style={{ opacity: 0.35, display: 'flex' }}><Icons.Edit /></div>}
+                  {activeNote && <div style={{ opacity: 0.35, display: 'flex', flexShrink: 0 }}><Icons.Edit /></div>}
                 </button>
               </div>
             )}
@@ -804,7 +879,12 @@ export default function App({ isPopup = false }) {
             <button
               type="button"
               className={`util-btn ${showSettings ? 'active' : ''}`} 
-              onClick={() => setShowSettings(!showSettings)}
+              onClick={() => {
+                setShowSettings(prev => {
+                  if (prev) setShowLangMenu(false);
+                  return !prev;
+                });
+              }}
               title={t('settings.title')}
               aria-label={t('settings.title')}
             >
@@ -825,7 +905,6 @@ export default function App({ isPopup = false }) {
                       {theme === 'dark' ? <Icons.Sun /> : <Icons.Moon />}
                     </button>
                   </div>
-                  <div style={{ width: 1, height: 12, background: colors.border }} />
                   <div className="control-group">
                     <button type="button" className="util-btn" onClick={() => updateFontSize(-1)} style={{fontSize: 10, padding: '2px 6px'}} aria-label="Decrease font size">-</button>
                     <span style={{fontSize: 10, fontWeight: 800, minWidth: 20, textAlign: 'center'}}>{fontSize}</span>
@@ -833,20 +912,54 @@ export default function App({ isPopup = false }) {
                   </div>
                 </div>
 
-                <label className="menu-item" style={{ cursor: 'default' }}>
-                  <span style={{ flex: 1 }}>{t('settings.language')}</span>
-                  <select
-                    aria-label={t('settings.language')}
-                    value={preference}
-                    onChange={e => setPreference(e.target.value as LocalePreference)}
-                    style={{
-                      maxWidth: 112, border: `1px solid ${colors.border}`, borderRadius: 5,
-                      background: colors.badge, color: colors.text, fontSize: 10, padding: '3px 4px'
-                    }}
-                  >
-                    {localeOptions.map(option => <option key={option.value} value={option.value}>{t(option.labelKey)}</option>)}
-                  </select>
-                </label>
+                <div className="settings-lang-row">
+                  <span className="settings-lang-label">{t('settings.language')}</span>
+                  <div ref={langMenuRef} style={{ position: 'relative' }}>
+                    <button
+                      type="button"
+                      role="combobox"
+                      aria-label={t('settings.language')}
+                      aria-expanded={showLangMenu}
+                      aria-haspopup="listbox"
+                      className={`settings-lang-trigger ${showLangMenu ? 'open' : ''}`}
+                      onClick={() => setShowLangMenu(v => !v)}
+                    >
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {t(currentLocaleOption.labelKey)}
+                      </span>
+                      <span style={{ opacity: 0.7, display: 'flex', flexShrink: 0, transform: showLangMenu ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }}>
+                        <Icons.ChevronDown />
+                      </span>
+                    </button>
+                    {showLangMenu && (
+                      <div className="settings-lang-dropdown" role="listbox" aria-label={t('settings.language')}>
+                        {localeOptions.map(option => {
+                          const selected = preference === option.value;
+                          return (
+                            <button
+                              key={option.value}
+                              type="button"
+                              role="option"
+                              aria-selected={selected}
+                              className={`settings-lang-option ${selected ? 'active' : ''}`}
+                              onClick={() => {
+                                setPreference(option.value as LocalePreference);
+                                setShowLangMenu(false);
+                              }}
+                            >
+                              <span>{t(option.labelKey)}</span>
+                              {selected && (
+                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                                  <polyline points="20 6 9 17 4 12"></polyline>
+                                </svg>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
 
                 {activeNote && (
                   <button type="button" className="menu-item" onClick={handleDownloadActiveNote}>
@@ -870,8 +983,8 @@ export default function App({ isPopup = false }) {
                 </a>
 
                 <div style={{ 
-                  marginTop: 4, paddingTop: 4, borderTop: `1px solid ${colors.border}`, 
-                  textAlign: 'center', fontSize: '8px', color: colors.textSec, fontWeight: 800, opacity: 0.45 
+                  marginTop: 4, paddingTop: 5, borderTop: `1px solid ${colors.border}`, 
+                  textAlign: 'center', fontSize: '9px', color: colors.textSec, fontWeight: 700, opacity: 0.65 
                 }}>
                   {t('settings.version', { version: CONFIG.VERSION })}
                 </div>

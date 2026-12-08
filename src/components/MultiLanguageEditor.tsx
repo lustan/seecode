@@ -623,7 +623,7 @@ export default function MultiLanguageEditor({
           top: calc(100% + 6px);
           right: 0;
           width: 196px;
-          max-height: 320px;
+          max-height: min(320px, calc(100vh - 110px));
           overflow: auto;
           border-radius: 10px;
           border: 1px solid ${theme === 'dark' ? 'rgba(148, 163, 184, 0.22)' : '#dbe5f3'};
@@ -731,7 +731,7 @@ export default function MultiLanguageEditor({
           right: 0;
           bottom: calc(100% + 8px);
           min-width: 170px;
-          max-height: 220px;
+          max-height: min(220px, calc(100vh - 100px));
           overflow: auto;
           border-radius: 10px;
           border: 1px solid ${theme === 'dark' ? 'rgba(148, 163, 184, 0.26)' : '#dbe5f3'};

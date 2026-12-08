@@ -1,7 +1,7 @@
 
 # DiffPad
 
-> **v4.1.0** — Code editor & file diff Chrome extension.
+> **v4.2.0** — Code editor & file diff Chrome extension.
 
 DiffPad is a high-performance, feature-rich Chrome extension designed for developers who need a reliable, JSON formatting, multi-language note-taking, and **side-by-side file/note comparison**.
 
